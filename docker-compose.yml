@@ -1,0 +1,31 @@
+services:
+  ro-ai:
+    build: .
+    container_name: ro-ai
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+    volumes:
+      # Keeps your owner passcode & custom settings across updates/restarts
+      - ./data:/app/data
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # OPTION 100 % LOCALE ET PRIVÉE (zéro API externe, zéro abonnement) :
+  # Décommentez le bloc ci-dessous, puis dans votre fichier .env définissez :
+  #   AI_PROVIDER=ollama
+  #   AI_BASE_URL=http://ollama:11434/v1
+  #   AI_MODEL=llama3.2
+  # Puis téléchargez le modèle une seule fois :
+  #   docker compose exec ollama ollama pull llama3.2
+  # ---------------------------------------------------------------------------
+  # ollama:
+  #   image: ollama/ollama:latest
+  #   container_name: ro-ai-ollama
+  #   volumes:
+  #     - ollama_data:/root/.ollama
+  #   restart: unless-stopped
+
+# volumes:
+#   ollama_data:
