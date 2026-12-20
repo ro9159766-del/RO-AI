@@ -1,17 +1,28 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   Check,
+  CheckCircle2,
+  CircleDashed,
   Download,
+  Inbox,
   KeyRound,
   Lock,
   LogOut,
+  RefreshCw,
   Save,
   Shield,
   SlidersHorizontal,
+  Trash2,
   Unlock,
   Upload,
 } from 'lucide-react';
-import type { OwnerEditableConfig, PublicAppConfig } from '../types/roai';
+import type {
+  OwnerEditableConfig,
+  OwnerReadinessPayload,
+  PublicAppConfig,
+  SubmissionStatus,
+  UserSubmission,
+} from '../types/roai';
 import { getApiHeaders } from '../utils/storage';
 
 interface OwnerControlPanelProps {
@@ -33,6 +44,12 @@ export function OwnerControlPanel({
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [readiness, setReadiness] = useState<OwnerReadinessPayload | null>(null);
+  const [submissions, setSubmissions] = useState<UserSubmission[]>([]);
+  const [inboxFilter, setInboxFilter] = useState<
+    'all' | 'nouveau' | 'feedback' | 'pro_request'
+  >('all');
+  const [loadingInbox, setLoadingInbox] = useState(false);
   const importFileRef = useRef<HTMLInputElement | null>(null);
 
   const needsInitialClaim = !appConfig.envKeyActive && !appConfig.ownerClaimed;
@@ -40,6 +57,86 @@ export function OwnerControlPanel({
   const ownerHeaders = (token: string | null) => ({
     ...getApiHeaders(true),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  });
+
+  const loadOwnerDashboard = async (token: string) => {
+    setLoadingInbox(true);
+    try {
+      const [readyResp, subResp] = await Promise.all([
+        fetch('/api/owner/readiness', { headers: ownerHeaders(token) }),
+        fetch('/api/owner/submissions', { headers: ownerHeaders(token) }),
+      ]);
+      if (readyResp.ok) {
+        setReadiness((await readyResp.json()) as OwnerReadinessPayload);
+      }
+      if (subResp.ok) {
+        const subData = (await subResp.json()) as { submissions?: UserSubmission[] };
+        setSubmissions(Array.isArray(subData.submissions) ? subData.submissions : []);
+      }
+    } catch {
+      // Non-fatal dashboard refresh failure
+    } finally {
+      setLoadingInbox(false);
+    }
+  };
+
+  const handleUpdateSubmissionStatus = async (
+    id: string,
+    nextStatus: SubmissionStatus
+  ) => {
+    if (!ownerToken) return;
+    try {
+      const resp = await fetch(`/api/owner/submissions/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: ownerHeaders(ownerToken),
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      if (resp.ok) {
+        setSubmissions((prev) =>
+          prev.map((item) => (item.id === id ? { ...item, status: nextStatus } : item))
+        );
+        void loadOwnerDashboard(ownerToken);
+      }
+    } catch {
+      setErrorMsg('Impossible de mettre à jour le statut.');
+    }
+  };
+
+  const handleDeleteSubmission = async (id: string) => {
+    if (!ownerToken) return;
+    try {
+      const resp = await fetch(`/api/owner/submissions/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: ownerHeaders(ownerToken),
+      });
+      if (resp.ok) {
+        setSubmissions((prev) => prev.filter((item) => item.id !== id));
+        void loadOwnerDashboard(ownerToken);
+      }
+    } catch {
+      setErrorMsg('Impossible de supprimer ce message.');
+    }
+  };
+
+  const handleExportSubmissions = () => {
+    const blob = new Blob([JSON.stringify(submissions, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ro-ai-retours-demandes-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const filteredSubmissions = submissions.filter((item) => {
+    if (inboxFilter === 'nouveau') return item.status === 'nouveau';
+    if (inboxFilter === 'feedback') return item.kind === 'feedback';
+    if (inboxFilter === 'pro_request') return item.kind === 'pro_request';
+    return true;
   });
 
   const handleClaim = async (e: FormEvent) => {
@@ -72,6 +169,7 @@ export function OwnerControlPanel({
       setPasscodeInput('');
       setConfirmPasscode('');
       setStatusMsg('Votre espace propriétaire est désormais verrouillé et prêt.');
+      void loadOwnerDashboard(data.token);
     } catch {
       setErrorMsg('Erreur réseau lors de la création de votre accès.');
     } finally {
@@ -104,6 +202,7 @@ export function OwnerControlPanel({
       onConfigUpdated(data.publicConfig as PublicAppConfig);
       setPasscodeInput('');
       setStatusMsg('Accès propriétaire déverrouillé.');
+      void loadOwnerDashboard(data.token);
     } catch {
       setErrorMsg('Erreur réseau lors de la connexion.');
     } finally {
@@ -115,6 +214,8 @@ export function OwnerControlPanel({
     const token = ownerToken;
     setOwnerToken(null);
     setDraft(null);
+    setReadiness(null);
+    setSubmissions([]);
     setStatusMsg(null);
     setErrorMsg(null);
     if (token) {
@@ -152,6 +253,7 @@ export function OwnerControlPanel({
       setDraft(data.config as OwnerEditableConfig);
       onConfigUpdated(data.publicConfig as PublicAppConfig);
       setStatusMsg('Tous vos changements sont enregistrés et actifs immédiatement.');
+      void loadOwnerDashboard(ownerToken);
     } catch {
       setErrorMsg('Erreur réseau lors de l’enregistrement.');
     } finally {
@@ -628,6 +730,195 @@ export function OwnerControlPanel({
               </button>
             </form>
           )}
+
+          {/* Launch Readiness Checklist */}
+          <div className="space-y-3 pt-4 border-t border-[#EBF0EC] dark:border-[#1B2821]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <div className="text-xs font-semibold text-[#0B1611] dark:text-white">
+                  État de préparation au lancement
+                </div>
+                {readiness && (
+                  <p className="text-[11px] text-[#596D62] dark:text-[#96A99E] tabular-nums">
+                    {readiness.items.filter((i) => i.done).length}/{readiness.items.length} points prêts · {readiness.newSubmissionsCount} nouveau(x) message(s) · {readiness.proRequestsCount} demande(s) Pro
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={loadingInbox}
+                onClick={() => ownerToken && void loadOwnerDashboard(ownerToken)}
+                className="min-h-[36px] px-3 rounded-lg border border-[#DCE4DD] dark:border-[#223229] text-xs font-medium text-[#0B1611] dark:text-white inline-flex items-center gap-1.5 hover:bg-[#F2F6F3] dark:hover:bg-[#17241D]"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingInbox ? 'animate-spin' : ''}`} />
+                <span>Actualiser</span>
+              </button>
+            </div>
+
+            {readiness && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {readiness.items.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-xl border border-[#DCE4DD] dark:border-[#223229] bg-[#FAFBF9] dark:bg-[#0D1511] p-3 flex items-start gap-2.5 text-xs"
+                  >
+                    {item.done ? (
+                      <CheckCircle2 className="w-4 h-4 text-[#0E6B43] dark:text-[#4CD094] shrink-0 mt-0.5" />
+                    ) : (
+                      <CircleDashed className="w-4 h-4 text-[#B45309] dark:text-[#FBBF24] shrink-0 mt-0.5" />
+                    )}
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="font-medium text-[#0B1611] dark:text-white">
+                        {item.label}{' '}
+                        <span className="font-normal text-[#596D62] dark:text-[#96A99E]">
+                          · {item.done ? 'Prêt' : 'À compléter'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#596D62] dark:text-[#96A99E] leading-relaxed">
+                        {item.detail}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Private Inbox: Feedback & Pro Requests */}
+          <div className="space-y-3 pt-4 border-t border-[#EBF0EC] dark:border-[#1B2821]">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#0B1611] dark:text-white">
+                <Inbox className="w-4 h-4 text-[#0E6B43] dark:text-[#D4A534]" />
+                <span>Boîte de réception — Retours & Demandes Pro</span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1 p-1 rounded-lg bg-[#F2F6F3] dark:bg-[#0D1511] border border-[#DCE4DD] dark:border-[#223229]">
+                  {(
+                    [
+                      { id: 'all', label: 'Tout' },
+                      { id: 'nouveau', label: 'Nouveaux' },
+                      { id: 'feedback', label: 'Retours' },
+                      { id: 'pro_request', label: 'Demandes Pro' },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setInboxFilter(tab.id)}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap transition-colors ${
+                        inboxFilter === tab.id
+                          ? 'bg-[#0B1611] dark:bg-[#0E6B43] text-white'
+                          : 'text-[#596D62] dark:text-[#96A99E] hover:text-[#0B1611] dark:hover:text-white'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                {submissions.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleExportSubmissions}
+                    className="min-h-[34px] px-2.5 rounded-lg border border-[#DCE4DD] dark:border-[#223229] text-[11px] font-medium text-[#0B1611] dark:text-white inline-flex items-center gap-1"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Exporter</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {filteredSubmissions.length === 0 ? (
+              <p className="text-xs text-[#596D62] dark:text-[#96A99E] py-3">
+                Aucun message dans cette vue pour le moment. Les avis utilisateurs et demandes d’accès Pro apparaîtront ici automatiquement.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {filteredSubmissions.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-xl border border-[#DCE4DD] dark:border-[#223229] bg-[#FAFBF9] dark:bg-[#0D1511] p-3.5 space-y-2 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#596D62] dark:text-[#96A99E]">
+                        <span className="font-semibold text-[#0B1611] dark:text-white">
+                          {item.kind === 'pro_request' ? 'Demande Pro' : 'Retour utilisateur'}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{item.name}</span>
+                        {item.plan && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{item.plan}</span>
+                          </>
+                        )}
+                        {item.rating !== undefined && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums">{item.rating}/5</span>
+                          </>
+                        )}
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {item.status === 'nouveau'
+                            ? 'Nouveau'
+                            : item.status === 'lu'
+                              ? 'Lu'
+                              : 'Traité'}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums">
+                          {new Date(item.createdAt).toLocaleDateString('fr-FR')}
+                        </span>
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-[#1E2E26] dark:text-[#DAE4DE] whitespace-pre-wrap leading-relaxed">
+                      {item.message}
+                    </p>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <span className="text-[11px] text-[#43564B] dark:text-[#A5B7AC]">
+                        {item.contact ? `Contact : ${item.contact}` : 'Aucun contact laissé'}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {item.status !== 'lu' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleUpdateSubmissionStatus(item.id, 'lu')}
+                            className="min-h-[30px] px-2.5 rounded-lg border border-[#DCE4DD] dark:border-[#223229] text-[11px] font-medium text-[#0B1611] dark:text-white"
+                          >
+                            Marquer lu
+                          </button>
+                        )}
+                        {item.status !== 'traite' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleUpdateSubmissionStatus(item.id, 'traite')
+                            }
+                            className="min-h-[30px] px-2.5 rounded-lg bg-[#0E6B43] text-white text-[11px] font-medium"
+                          >
+                            Traité
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          aria-label="Supprimer ce message"
+                          onClick={() => void handleDeleteSubmission(item.id)}
+                          className="min-h-[30px] min-w-[30px] rounded-lg border border-[#DC2626]/30 text-[#B91C1C] dark:text-[#FCA5A5] inline-flex items-center justify-center"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 

@@ -249,3 +249,89 @@ export function exportConversationsJson(conversations: Conversation[]): void {
   document.body.removeChild(link);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+export function parseImportedConversationsJson(rawText: string): {
+  conversations?: Conversation[];
+  error?: string;
+} {
+  try {
+    const parsed = JSON.parse(rawText) as { conversations?: unknown };
+    const list = Array.isArray(parsed)
+      ? parsed
+      : parsed && typeof parsed === 'object' && Array.isArray(parsed.conversations)
+        ? parsed.conversations
+        : null;
+
+    if (!list) {
+      return { error: 'Ce fichier ne contient pas de sauvegarde RO AI valide.' };
+    }
+
+    const sanitized: Conversation[] = [];
+    for (const rawConv of list.slice(0, 25)) {
+      if (!rawConv || typeof rawConv !== 'object') continue;
+      const c = rawConv as Record<string, unknown>;
+      const rawMessages = Array.isArray(c.messages) ? c.messages : [];
+      const messages = rawMessages
+        .filter((m): m is Record<string, unknown> => Boolean(m && typeof m === 'object'))
+        .slice(0, 120)
+        .map((m, i) => {
+          const role: 'user' | 'assistant' = m.role === 'assistant' ? 'assistant' : 'user';
+          const text = typeof m.text === 'string' ? m.text.slice(0, 16000) : '';
+          const parsedTs =
+            typeof m.createdAt === 'number'
+              ? m.createdAt
+              : typeof m.createdAt === 'string'
+                ? Date.parse(m.createdAt)
+                : Date.now();
+          return {
+            id:
+              typeof m.id === 'string' && m.id.trim()
+                ? m.id.trim().slice(0, 80)
+                : `imp_msg_${Date.now()}_${i}`,
+            role,
+            text,
+            createdAt: Number.isFinite(parsedTs) ? parsedTs : Date.now(),
+          };
+        })
+        .filter((m) => m.text.trim().length > 0);
+
+      if (messages.length === 0) continue;
+
+      const modeCandidate = c.mode as DomainModeId;
+      const mode: DomainModeId = VALID_MODES.has(modeCandidate) ? modeCandidate : 'general';
+      const parsedUpdated =
+        typeof c.updatedAt === 'number'
+          ? c.updatedAt
+          : typeof c.updatedAt === 'string'
+            ? Date.parse(c.updatedAt)
+            : messages[messages.length - 1].createdAt;
+
+      sanitized.push({
+        id:
+          typeof c.id === 'string' && c.id.trim()
+            ? c.id.trim().slice(0, 80)
+            : `imp_conv_${Date.now()}_${sanitized.length}`,
+        title:
+          typeof c.title === 'string' && c.title.trim()
+            ? c.title.trim().slice(0, 120)
+            : messages[0].text.slice(0, 60),
+        mode,
+        languageHint:
+          typeof c.languageHint === 'string' && c.languageHint.trim()
+            ? c.languageHint.trim().slice(0, 16)
+            : 'fr',
+        messages,
+        updatedAt: Number.isFinite(parsedUpdated) ? parsedUpdated : Date.now(),
+      });
+    }
+
+    if (sanitized.length === 0) {
+      return { error: 'Aucune conversation exploitable trouvée dans ce fichier.' };
+    }
+
+    return { conversations: sanitized };
+  } catch {
+    return { error: 'Impossible de lire ce fichier JSON.' };
+  }
+}
+

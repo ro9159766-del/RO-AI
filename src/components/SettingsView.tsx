@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState, type ChangeEvent } from 'react';
 import {
   Check,
   CreditCard,
@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Sun,
   Trash2,
+  Upload,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -32,12 +33,14 @@ import { getSafeActionHref } from '../utils/appConfig';
 import {
   exportConversationsJson,
   getSavedVisualCount,
+  parseImportedConversationsJson,
 } from '../utils/storage';
 import {
   isSpeechSynthesisSupported,
   speakText,
   stopSpeaking,
 } from '../utils/voice';
+import { FeedbackProSection } from './FeedbackProSection';
 import { OwnerControlPanel } from './OwnerControlPanel';
 
 interface SettingsViewProps {
@@ -49,6 +52,7 @@ interface SettingsViewProps {
   onUpdateSettings: (patch: Partial<RoUserSettings>) => void;
   onConfigUpdated: (nextConfig: PublicAppConfig) => void;
   onClearAllLocalData: () => void;
+  onImportConversations?: (next: Conversation[]) => void;
 }
 
 export function SettingsView({
@@ -60,15 +64,41 @@ export function SettingsView({
   onUpdateSettings,
   onConfigUpdated,
   onClearAllLocalData,
+  onImportConversations,
 }: SettingsViewProps) {
   const safeCtaHref = getSafeActionHref(appConfig.ctaUrl);
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearedNotice, setClearedNotice] = useState(false);
+  const [importNotice, setImportNotice] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
   const [testingVoice, setTestingVoice] = useState(false);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
 
   const s = getUiStrings(settings.uiLanguage).settings;
   const voiceSupported = isSpeechSynthesisSupported();
   const visualCount = getSavedVisualCount();
+
+  const handleImportFile = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !onImportConversations) return;
+    setImportNotice(null);
+    setImportError(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = parseImportedConversationsJson(String(reader.result ?? ''));
+      if (result.error || !result.conversations) {
+        setImportError(result.error ?? 'Import impossible.');
+        return;
+      }
+      onImportConversations(result.conversations);
+      setImportNotice(
+        `${result.conversations.length} conversation(s) importée(s) avec succès.`
+      );
+      setTimeout(() => setImportNotice(null), 4500);
+    };
+    reader.readAsText(file);
+  };
 
   const handleTestVoice = () => {
     if (testingVoice) {
@@ -411,6 +441,26 @@ export function SettingsView({
             <span>{s.exportJson}</span>
           </button>
 
+          {onImportConversations && (
+            <>
+              <input
+                ref={importInputRef}
+                type="file"
+                accept="application/json,.json"
+                onChange={handleImportFile}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => importInputRef.current?.click()}
+                className="min-h-[42px] px-4 rounded-xl border border-[#DCE4DD] dark:border-[#223229] hover:border-[#0E6B43] text-[#0B1611] dark:text-white text-xs font-medium inline-flex items-center gap-2 transition-colors"
+              >
+                <Upload className="w-4 h-4 text-[#0E6B43] dark:text-[#D4A534]" />
+                <span>Importer une sauvegarde</span>
+              </button>
+            </>
+          )}
+
           {!confirmClear ? (
             <button
               type="button"
@@ -441,6 +491,17 @@ export function SettingsView({
           )}
         </div>
 
+        {importNotice && (
+          <p className="text-xs font-medium text-[#0E6B43] dark:text-[#4CD094] flex items-center gap-1.5">
+            <Check className="w-4 h-4 shrink-0" />
+            <span>{importNotice}</span>
+          </p>
+        )}
+        {importError && (
+          <p role="alert" className="text-xs font-medium text-[#B91C1C] dark:text-[#FCA5A5]">
+            {importError}
+          </p>
+        )}
         {clearedNotice && (
           <p className="text-xs font-medium text-[#0E6B43] dark:text-[#4CD094]">
             {s.clearedMsg}
@@ -539,7 +600,10 @@ export function SettingsView({
         </div>
       </section>
 
-      {/* 5. Espace Propriétaire — Contrôle Total */}
+      {/* 5. Avis utilisateurs & Demandes Pro / Partenariat */}
+      <FeedbackProSection appConfig={appConfig} />
+
+      {/* 6. Espace Propriétaire — Contrôle Total */}
       <OwnerControlPanel
         appConfig={appConfig}
         onConfigUpdated={onConfigUpdated}

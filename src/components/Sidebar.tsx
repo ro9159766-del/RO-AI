@@ -74,16 +74,11 @@ export function Sidebar({
 }: SidebarProps) {
   const strings = getUiStrings(uiLanguage);
 
-  const mobileNavItems = (
-    [
-      { id: 'chat', label: strings.nav.chat, enabled: true },
-      { id: 'domaines', label: strings.nav.domaines, enabled: appConfig.enabledTabs.domaines },
-      { id: 'actualites', label: strings.nav.actualites, enabled: appConfig.enabledTabs.actualites },
-      { id: 'langues', label: strings.nav.langues, enabled: appConfig.enabledTabs.langues },
-      { id: 'studio', label: strings.nav.studio, enabled: appConfig.enabledTabs.studio },
-      { id: 'parametres', label: strings.nav.parametres, enabled: true },
-    ] as const
-  ).filter((item) => item.enabled);
+  const mobileNavItems = [
+    { id: 'chat', label: strings.nav.chat, enabled: true },
+    { id: 'hub', label: strings.nav.hub, enabled: true },
+    { id: 'parametres', label: strings.nav.parametres, enabled: true },
+  ] as const;
 
   const sidebarBody = (
     <aside

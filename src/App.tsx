@@ -9,6 +9,7 @@ import {
 } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   ArrowUp,
   AudioLines,
   Award,
@@ -57,6 +58,9 @@ import {
   getUiStrings,
   UI_LANGUAGES,
 } from './data/i18n';
+import { AiToolsLabView } from './components/AiToolsLabView';
+import { ExclusiveLabView } from './components/ExclusiveLabView';
+import { UnifiedHubView } from './components/UnifiedHubView';
 import type {
   ChatDocumentAttachment,
   ChatImageAttachment,
@@ -375,6 +379,19 @@ export default function App() {
     clearLocalAppData();
     setConversations([]);
     setActiveConversationId(null);
+  };
+
+  const handleImportConversations = (imported: Conversation[]) => {
+    setConversations((prev) => {
+      const existingIds = new Set(prev.map((c) => c.id));
+      const merged = [
+        ...imported.filter((c) => !existingIds.has(c.id)),
+        ...prev,
+      ]
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .slice(0, 25);
+      return merged;
+    });
   };
 
   const handleNewConversation = (
@@ -1054,15 +1071,12 @@ export default function App() {
           {/* Zone 2: Clean Typography Nav Links */}
           <nav
             aria-label="Primary navigation"
-            className="hidden sm:flex items-center gap-5 text-sm font-medium"
+            className="hidden sm:flex items-center gap-6 text-sm font-medium"
           >
             {(
               [
                 { id: 'chat', label: strings.nav.chat, enabled: true },
-                { id: 'domaines', label: strings.nav.domaines, enabled: appConfig.enabledTabs.domaines },
-                { id: 'actualites', label: strings.nav.actualites, enabled: appConfig.enabledTabs.actualites },
-                { id: 'langues', label: strings.nav.langues, enabled: appConfig.enabledTabs.langues },
-                { id: 'studio', label: strings.nav.studio, enabled: appConfig.enabledTabs.studio },
+                { id: 'hub', label: strings.nav.hub, enabled: true },
                 { id: 'parametres', label: strings.nav.parametres, enabled: true },
               ] as const
             )
@@ -1126,7 +1140,35 @@ export default function App() {
 
         {/* Scrollable Workspace */}
         <main className="flex-1 overflow-y-auto overscroll-contain">
-          {activeTab === 'domaines' ? (
+          {activeTab === 'hub' ? (
+            <UnifiedHubView
+              uiLanguage={settings.uiLanguage}
+              activeMode={selectedMode}
+              activeLanguageCode={selectedLanguage}
+              studioDraftPrompt={studioDraftPrompt}
+              theme={theme}
+              settings={settings}
+              appConfig={appConfig}
+              conversations={conversations}
+              onToggleTheme={() =>
+                setTheme((t) => (t === 'light' ? 'dark' : 'light'))
+              }
+              onUpdateSettings={handleUpdateSettings}
+              onChangeCurrency={(currency) => handleUpdateSettings({ currency })}
+              onConfigUpdated={setAppConfig}
+              onClearAllLocalData={handleClearAllLocalData}
+              onImportConversations={handleImportConversations}
+              onLaunchChat={handleLaunchFromDomain}
+              onLaunchLanguage={handleLaunchFromLanguage}
+              onOpenVoiceModal={() => {
+                if (!appConfig.enableVoiceMode) return;
+                stopVoiceDictation();
+                stopSpeaking();
+                setVoiceChatOpen(true);
+              }}
+              onOpenChatTab={() => setActiveTab('chat')}
+            />
+          ) : activeTab === 'domaines' ? (
             <DomainsDirectory
               activeMode={selectedMode}
               uiLanguage={settings.uiLanguage}
@@ -1152,6 +1194,22 @@ export default function App() {
                 handleLaunchFromDomain('redaction', prompt)
               }
             />
+          ) : activeTab === 'outils' ? (
+            <AiToolsLabView
+              uiLanguage={settings.uiLanguage}
+              defaultLanguageCode={selectedLanguage}
+              onContinueInChat={(mode, prompt) =>
+                handleLaunchFromDomain(mode, prompt)
+              }
+            />
+          ) : activeTab === 'exclusifs' ? (
+            <ExclusiveLabView
+              uiLanguage={settings.uiLanguage}
+              defaultLanguageCode={selectedLanguage}
+              onContinueInChat={(mode, prompt) =>
+                handleLaunchFromDomain(mode, prompt)
+              }
+            />
           ) : activeTab === 'parametres' ? (
             <SettingsView
               theme={theme}
@@ -1164,6 +1222,7 @@ export default function App() {
               onUpdateSettings={handleUpdateSettings}
               onConfigUpdated={setAppConfig}
               onClearAllLocalData={handleClearAllLocalData}
+              onImportConversations={handleImportConversations}
             />
           ) : !hasMessages ? (
             /* Empty / Welcome State */
@@ -1180,8 +1239,8 @@ export default function App() {
                 <p className="text-sm sm:text-base text-[#4B5E53] dark:text-[#A9B8AF] max-w-2xl">
                   {strings.hero.subtitle}
                 </p>
-                {appConfig.enableVoiceMode && (
-                  <div className="pt-1 flex justify-center sm:justify-start">
+                <div className="pt-1 flex flex-wrap justify-center sm:justify-start gap-2.5">
+                  {appConfig.enableVoiceMode && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1194,8 +1253,16 @@ export default function App() {
                       <AudioLines className="w-4 h-4 text-[#E6BC5A]" />
                       <span>{strings.hero.voiceBtn}</span>
                     </button>
-                  </div>
-                )}
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('hub')}
+                    className="min-h-[44px] px-4 py-2 rounded-xl border border-[#DCE4DD] dark:border-[#24362C] bg-white dark:bg-[#111915] hover:border-[#0E6B43] dark:hover:border-[#D4A534] text-[#0B1611] dark:text-white text-xs sm:text-sm font-medium inline-flex items-center gap-2 transition-colors"
+                  >
+                    <span>{strings.nav.hub}</span>
+                    <ArrowRight className="w-4 h-4 text-[#0E6B43] dark:text-[#D4A534]" />
+                  </button>
+                </div>
               </div>
 
               {/* 8 Domain Selector Grid */}

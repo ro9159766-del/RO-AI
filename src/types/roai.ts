@@ -10,10 +10,13 @@ export type DomainModeId =
 
 export type WorkspaceTab =
   | 'chat'
+  | 'hub'
   | 'domaines'
   | 'actualites'
   | 'langues'
   | 'studio'
+  | 'outils'
+  | 'exclusifs'
   | 'parametres';
 
 export type UiLanguageCode = 'fr' | 'en' | 'es' | 'pt' | 'ar';
@@ -175,3 +178,44 @@ export interface OwnerEditableConfig {
   ctaLabel: string;
   ctaUrl: string;
 }
+
+export type SubmissionKind = 'feedback' | 'pro_request';
+export type SubmissionStatus = 'nouveau' | 'lu' | 'traite';
+export type FeedbackCategory =
+  | 'suggestion'
+  | 'bug'
+  | 'qualite_ia'
+  | 'appreciation';
+
+export interface UserSubmission {
+  id: string;
+  kind: SubmissionKind;
+  category?: FeedbackCategory;
+  name: string;
+  contact: string;
+  plan?: string;
+  rating?: number;
+  message: string;
+  status: SubmissionStatus;
+  createdAt: string;
+}
+
+export interface OwnerReadinessItem {
+  id: string;
+  label: string;
+  done: boolean;
+  detail: string;
+}
+
+export interface OwnerReadinessPayload {
+  provider: string;
+  aiConfigured: boolean;
+  ownerSecured: boolean;
+  customInstructionsSet: boolean;
+  externalPaymentUrlSet: boolean;
+  newSubmissionsCount: number;
+  totalSubmissionsCount: number;
+  proRequestsCount: number;
+  items: OwnerReadinessItem[];
+}
+

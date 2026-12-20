@@ -23,6 +23,7 @@ import { TalkingVideoPlayer } from './TalkingVideoPlayer';
 
 interface VisualStudioViewProps {
   initialPrompt?: string;
+  initialMediaTab?: 'image' | 'video';
   onDiscussVisual: (prompt: string) => void;
 }
 
@@ -142,11 +143,19 @@ function loadVisualHistory(): GeneratedVisualItem[] {
 
 export function VisualStudioView({
   initialPrompt = '',
+  initialMediaTab,
   onDiscussVisual,
 }: VisualStudioViewProps) {
   const [mediaTab, setMediaTab] = useState<StudioMediaTab>(() =>
-    /\b(vid[ée]o|animation|clip|spot)\b/i.test(initialPrompt) ? 'video' : 'image'
+    initialMediaTab
+      ? initialMediaTab
+      : /\b(vid[ée]o|animation|clip|spot)\b/i.test(initialPrompt)
+        ? 'video'
+        : 'image'
   );
+  useEffect(() => {
+    if (initialMediaTab) setMediaTab(initialMediaTab);
+  }, [initialMediaTab]);
 
   // Image state
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>(
